@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>✦ Fairy Lights — Interactive Hand Tracking</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;400&family=Inter:wght@300;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #030305;
+    --accent: #ffb4ff;
+    --text: #ffffff;
+    --text-dim: rgba(255, 255, 255, 0.4);
+    --glass: rgba(15, 15, 25, 0.7);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #video {
+    position: fixed;
+    opacity: 0;
+    pointer-events: none;
+    width: 1px; height: 1px;
+  }
+
+  #canvas-container {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+  }
+
+  #canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 0 10px rgba(255, 180, 255, 0.15));
+  }
+
+  #overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, rgba(15, 15, 25, 0.8) 0%, var(--bg) 100%);
+    backdrop-filter: blur(20px);
+    z-index: 100;
+    transition: all 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  #overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(1.05);
+  }
+
+  .content-box {
+    text-align: center;
+    max-width: 480px;
+    padding: 40px;
+    border-radius: 32px;
+    background: var(--glass);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  }
+
+  .title {
+    font-family: 'Outfit', sans-serif;
+    font-size: clamp(32px, 6vw, 56px);
+    font-weight: 200;
+    letter-spacing: -0.02em;
+    margin-bottom: 8px;
+    background: linear-gradient(135deg, #fff 30%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .sub {
+    font-size: 13px;
+    font-weight: 300;
+    letter-spacing: 0.4em;
+    color: var(--text-dim);
+    margin-bottom: 24px;
+    text-transform: uppercase;
+  }
+
+  .mode-indicator {
+    font-size: 10px;
+    color: var(--accent);
+    background: rgba(255, 180, 255, 0.1);
+    padding: 6px 16px;
+    border-radius: 4px;
+    margin-bottom: 40px;
+    border: 1px solid rgba(255, 180, 255, 0.2);
+    letter-spacing: 0.1em;
+  }
+
+  #startBtn {
+    background: #fff;
+    color: #000;
+    border: none;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    padding: 18px 48px;
+    border-radius: 100px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    box-shadow: 0 10px 30px rgba(255, 255, 255, 0.1);
+  }
+
+  #startBtn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 15px 40px rgba(255, 180, 255, 0.25);
+    background: var(--accent);
+  }
+
+  #startBtn:disabled {
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.3);
+    cursor: wait;
+    transform: none;
+  }
+
+  #status-bar {
+    position: fixed;
+    top: 32px;
+    left: 32px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    transition: background 0.5s, box-shadow 0.5s;
+  }
+
+  .status-dot.active {
+    background: #4ade80;
+    box-shadow: 0 0 12px rgba(74, 222, 128, 0.6);
+  }
+
+  #status-text {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.15em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    z-index: 10;
+    background: rgba(0,0,0,0.3);
+    padding: 8px 20px;
+    border-radius: 100px;
+    backdrop-filter: blur(10px);
+    pointer-events: none;
+    transition: opacity 0.5s;
+    opacity: 0;
+  }
+
+  #hint.visible { opacity: 1; }
+
+  /* Background ambiance */
+  .vignette {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at center, transparent 0%, rgba(0,0,0,0.4) 100%);
+    pointer-events: none;
+    z-index: 2;
+  }
+</style>
+</head>
+<body>
+
+<video id="video" playsinline autoplay muted></video>
+
+<div id="canvas-container">
+  <canvas id="canvas"></canvas>
+</div>
+<div class="vignette"></div>
+
+<div id="overlay">
+  <div class="content-box">
+    <div class="title">FAIRY LIGHTS</div>
+    <div class="sub">Spatial Hand Interaction</div>
+    <div class="mode-indicator">SYSTEM MOUSE MODE READY</div>
+    <button id="startBtn">Begin Experience</button>
+  </div>
+</div>
+
+<div id="status-bar">
+  <div class="status-dot" id="status-dot"></div>
+  <div id="status-text">INITIALIZING</div>
+</div>
+
+<div id="hint">POSITION HANDS IN VIEW</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const statusText = document.getElementById('status-text');
+const statusDot = document.getElementById('status-dot');
+const startBtn = document.getElementById('startBtn');
+const hintEl = document.getElementById('hint');
+
+let W, H, DPR;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(DPR, DPR);
+}
+resize();
+window.addEventListener('resize', resize);
+
+const KEY_POINTS = [0,4,8,12,16,20];
+let handNodes = [];
+let targetNodes = []; // For smoothing
+let handLandmarker = null;
+let running = false;
+let lastVideoTime = -1;
+
+// Smoothing function
+const lerp = (a, b, t) => a + (b - a) * t;
+
+async function initMediaPipe() {
+  statusText.textContent = 'LOADING MODELS...';
+  try {
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numHands: 2,
+      minHandDetectionConfidence: 0.6,
+      minHandPresenceConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+    statusText.textContent = 'READY';
+    statusDot.classList.add('active');
+  } catch(e) {
+    statusText.textContent = 'ERROR LOADING';
+    console.error(e);
+  }
+}
+
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { 
+        facingMode: 'user', 
+        width: { ideal: 1280 }, 
+        height: { ideal: 720 } 
+      }
+    });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+    overlay.classList.add('hidden');
+    running = true;
+    statusText.textContent = 'LIVE TRACKING';
+    hintEl.classList.add('visible');
+    loop();
+  } catch(e) {
+    statusText.textContent = 'CAMERA DENIED';
+    console.error(e);
+  }
+}
+
+startBtn.addEventListener('click', async () => {
+  startBtn.textContent = 'INITIALIZING...';
+  startBtn.disabled = true;
+  await initMediaPipe();
+  await startCamera();
+});
+
+class AmbientNode {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.vx = (Math.random()-0.5)*0.2;
+    this.vy = (Math.random()-0.5)*0.2;
+    this.hue = 240 + Math.random()*120;
+    this.r = Math.random()*1.0+0.2;
+    this.pulse = Math.random()*Math.PI*2;
+    this.alpha = Math.random()*0.2+0.05;
+  }
+  update() {
+    this.x += this.vx; this.y += this.vy;
+    this.pulse += 0.012;
+    if (this.x<0||this.x>W||this.y<0||this.y>H) this.reset();
+  }
+  draw() {
+    const a = this.alpha*(0.5+0.5*Math.sin(this.pulse));
+    const g = ctx.createRadialGradient(this.x,this.y,0,this.x,this.y,this.r*10);
+    g.addColorStop(0,`hsla(${this.hue},80%,95%,${a})`);
+    g.addColorStop(1,`hsla(${this.hue},70%,70%,0)`);
+    ctx.beginPath();
+    ctx.arc(this.x,this.y,this.r*10,0,Math.PI*2);
+    ctx.fillStyle=g; ctx.fill();
+  }
+}
+
+class Star {
+  constructor() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.size = Math.random() * 0.8 + 0.1;
+    this.blink = Math.random() * Math.PI * 2;
+    this.speed = Math.random() * 0.02 + 0.005;
+  }
+  draw() {
+    this.blink += this.speed;
+    const opacity = 0.1 + 0.4 * Math.abs(Math.sin(this.blink));
+    ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+const stars = Array.from({length: 150}, () => new Star());
+const ambients = Array.from({length:45},()=>new AmbientNode());
+
+function drawString(ax, ay, bx, by, hue, alpha) {
+  const dist = Math.hypot(bx-ax, by-ay);
+  if (dist < 1) return;
+  const sag = Math.min(dist * 0.15, 60);
+  const midX = (ax+bx)/2;
+  const midY = (ay+by)/2 + sag;
+
+  ctx.beginPath();
+  ctx.moveTo(ax,ay);
+  ctx.quadraticCurveTo(midX,midY,bx,by);
+  const grad = ctx.createLinearGradient(ax,ay,bx,by);
+  grad.addColorStop(0,`hsla(${hue},50%,85%,${alpha*0.2})`);
+  grad.addColorStop(0.5,`hsla(${hue+40},60%,90%,${alpha*0.4})`);
+  grad.addColorStop(1,`hsla(${hue+80},50%,85%,${alpha*0.2})`);
+  ctx.strokeStyle=grad;
+  ctx.lineWidth=0.6;
+  ctx.stroke();
+
+  const count = Math.max(2, Math.floor(dist/40));
+  const t0 = Date.now()*0.0015;
+  for (let i=0; i<=count; i++) {
+    const t = i/count;
+    const px = (1-t)*(1-t)*ax + 2*(1-t)*t*midX + t*t*bx;
+    const py = (1-t)*(1-t)*ay + 2*(1-t)*t*midY + t*t*by;
+    
+    const lh = hue + i*30 + Math.sin(t0+i)*20;
+    const bright = 0.5 + 0.5*Math.sin(t0*2 + i*1.2);
+    const sz = (1.2 + bright) * alpha;
+
+    const lg = ctx.createRadialGradient(px,py,0,px,py,sz*6);
+    lg.addColorStop(0,`hsla(${lh},100%,98%,${alpha*bright})`);
+    lg.addColorStop(0.3,`hsla(${lh},80%,75%,${alpha*bright*0.4})`);
+    lg.addColorStop(1,`hsla(${lh},70%,60%,0)`);
+    ctx.beginPath();
+    ctx.arc(px,py,sz*6,0,Math.PI*2);
+    ctx.fillStyle=lg; ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(px,py,sz*0.5,0,Math.PI*2);
+    ctx.fillStyle=`rgba(255,255,255,${alpha*bright*0.8})`;
+    ctx.fill();
+  }
+}
+
+function drawNode(x, y, hue, size=1, alpha=1) {
+  const pulse = 0.8+0.2*Math.sin(Date.now()*0.003+x*0.01);
+  const r = size * 4 * pulse;
+  const g = ctx.createRadialGradient(x,y,0,x,y,r*5);
+  g.addColorStop(0,`hsla(${hue},90%,98%,${alpha})`);
+  g.addColorStop(0.4,`hsla(${hue},80%,80%,${alpha*0.5})`);
+  g.addColorStop(1,`hsla(${hue},70%,60%,0)`);
+  ctx.beginPath();
+  ctx.arc(x,y,r*5,0,Math.PI*2);
+  ctx.fillStyle=g; ctx.fill();
+  
+  ctx.beginPath();
+  ctx.arc(x,y,r*0.4,0,Math.PI*2);
+  ctx.fillStyle=`rgba(255,255,255,${alpha})`;
+  ctx.fill();
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+
+  ctx.fillStyle='rgba(3,3,5,0.25)';
+  ctx.fillRect(0,0,W,H);
+
+  // Draw background elements with subtle parallax
+  let avgX = 0, avgY = 0;
+  if (handNodes.length > 0) {
+    avgX = handNodes.reduce((s, n) => s + n.x, 0) / handNodes.length;
+    avgY = handNodes.reduce((s, n) => s + n.y, 0) / handNodes.length;
+  }
+  
+  const px = (avgX - W/2) * 0.05;
+  const py = (avgY - H/2) * 0.05;
+
+  ctx.save();
+  ctx.translate(px, py);
+  for (const s of stars) { s.draw(); }
+  ctx.restore();
+
+  for (const a of ambients) { a.update(); a.draw(); }
+
+  if (!running || !handLandmarker) return;
+
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const result = handLandmarker.detectForVideo(video, performance.now());
+    targetNodes = [];
+
+    if (result.landmarks && result.landmarks.length > 0) {
+      hintEl.classList.remove('visible');
+      result.landmarks.forEach((landmarks, hi) => {
+        const baseHue = hi === 0 ? 280 : 190;
+        KEY_POINTS.forEach((idx, ki) => {
+          const lm = landmarks[idx];
+          const x = (1 - lm.x) * W;
+          const y = lm.y * H;
+          targetNodes.push({ x, y, hue: baseHue + ki*15, hand: hi, idx: ki });
+        });
+      });
+    } else {
+      hintEl.classList.add('visible');
+    }
+  }
+
+  // Smooth existing nodes towards targets
+  if (targetNodes.length > 0) {
+    if (handNodes.length !== targetNodes.length) {
+      handNodes = targetNodes.map(t => ({...t}));
+    } else {
+      for (let i = 0; i < handNodes.length; i++) {
+        handNodes[i].x = lerp(handNodes[i].x, targetNodes[i].x, 0.2);
+        handNodes[i].y = lerp(handNodes[i].y, targetNodes[i].y, 0.2);
+        handNodes[i].hue = targetNodes[i].hue;
+      }
+    }
+  } else {
+    handNodes = [];
+  }
+
+  const CONNECT_DIST = 280;
+  for (let i=0; i<handNodes.length; i++) {
+    for (let j=i+1; j<handNodes.length; j++) {
+      const a = handNodes[i], b = handNodes[j];
+      const d = Math.hypot(a.x-b.x, a.y-b.y);
+      if (d < CONNECT_DIST) {
+        const alpha = Math.pow(1 - d/CONNECT_DIST, 1.8) * 0.9;
+        const crossHand = a.hand !== b.hand;
+        drawString(a.x,a.y,b.x,b.y,(a.hue+b.hue)/2, crossHand ? alpha : alpha*0.5);
+      }
+    }
+  }
+
+  for (const n of handNodes) {
+    drawNode(n.x, n.y, n.hue, n.idx===0?1.2:1.5, 0.9);
+  }
+
+  for (const n of handNodes) {
+    for (const a of ambients) {
+      const d = Math.hypot(n.x-a.x, n.y-a.y);
+      if (d < 150) {
+        const alpha = Math.pow(1-d/150, 2)*0.3;
+        drawString(n.x,n.y,a.x,a.y,n.hue,alpha);
+      }
+    }
+  }
+}
+
+loop();
+</script>
+</body>
+</html>
